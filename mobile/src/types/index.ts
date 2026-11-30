@@ -2,7 +2,18 @@ export type SkillLevel = 'BEGINNER' | 'INTERMEDIATE' | 'ADVANCED' | 'EXPERT';
 export type UserSkillType = 'TEACH' | 'LEARN';
 export type TeachingMode = 'ONLINE' | 'OFFLINE' | 'BOTH';
 export type SessionMode = 'ONLINE' | 'OFFLINE';
-export type SessionStatus = 'SCHEDULED' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
+/**
+ * SCHEDULED is an invitation waiting for an answer from whoever did not propose it;
+ * CONFIRMED is accepted. DECLINED and EXPIRED are invitations that did not happen.
+ */
+export type SessionStatus =
+  | 'SCHEDULED'
+  | 'CONFIRMED'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NO_SHOW'
+  | 'DECLINED'
+  | 'EXPIRED';
 export type RequestStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED';
 export type ReportReason =
   | 'SPAM'
@@ -247,6 +258,10 @@ export interface LearningSession {
   completedBy: string[];
   completedAt?: string;
   cancelReason?: string;
+  cancelledBy?: string;
+  createdBy?: string;
+  /** Who made the current proposal; older sessions only have `createdBy`. */
+  proposedBy?: string;
 }
 
 export interface CalendarEntry {

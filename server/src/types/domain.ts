@@ -40,12 +40,21 @@ export type UserStatus = (typeof USER_STATUSES)[number];
 export const REQUEST_STATUSES = ['PENDING', 'ACCEPTED', 'REJECTED', 'CANCELLED', 'EXPIRED'] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
+/**
+ * A session's life, like a calendar invite:
+ * - SCHEDULED: proposed by one student (`proposedBy`), waiting for the other to answer.
+ * - CONFIRMED: the other accepted. Only these block time, get reminders and can be completed.
+ * - DECLINED: the other said no. EXPIRED: nobody answered before it was due to start.
+ * - COMPLETED, CANCELLED, NO_SHOW: as before.
+ */
 export const SESSION_STATUSES = [
   'SCHEDULED',
   'CONFIRMED',
   'COMPLETED',
   'CANCELLED',
   'NO_SHOW',
+  'DECLINED',
+  'EXPIRED',
 ] as const;
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
@@ -86,6 +95,8 @@ export const NOTIFICATION_TYPES = [
   'REQUEST_REJECTED',
   'MESSAGE_RECEIVED',
   'SESSION_SCHEDULED',
+  'SESSION_ACCEPTED',
+  'SESSION_DECLINED',
   'SESSION_REMINDER',
   'SESSION_CANCELLED',
   'SESSION_COMPLETED',
@@ -133,6 +144,8 @@ export const NOTIFICATION_CATEGORY: Record<NotificationType, NotificationCategor
   NEW_MATCH: 'requests',
   SESSION_REMINDER: 'reminders',
   SESSION_SCHEDULED: 'sessions',
+  SESSION_ACCEPTED: 'sessions',
+  SESSION_DECLINED: 'sessions',
   SESSION_CANCELLED: 'sessions',
   SESSION_COMPLETED: 'sessions',
   REVIEW_RECEIVED: 'achievements',

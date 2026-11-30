@@ -26,7 +26,7 @@ import {
 import { useAsync } from '../hooks/useAsync';
 import { useAuth } from '../store/auth';
 import { useTheme } from '../theme';
-import { formatDuration, formatSessionWhen, plural } from '../utils/format';
+import { formatDuration, formatSessionWhen, plural, proposerOf } from '../utils/format';
 import type { RootStackParamList } from '../navigation/types';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -209,9 +209,14 @@ export function HomeScreen() {
   const firstName = user?.name.split(' ')[0] ?? 'there';
   const hasSkills = (analytics?.skillsTeaching ?? 0) + (analytics?.skillsLearning ?? 0) > 0;
   const pendingCount = pending?.count ?? 0;
-  const nextSession = upcoming?.items[0];
+  // Only live sessions: an invitation still waiting, or one that was accepted.
+  const live = (upcoming?.items ?? []).filter((s) => s.status === 'SCHEDULED' || s.status === 'CONFIRMED');
+  const invite = live.find((s) => s.status === 'SCHEDULED' && String(proposerOf(s)) !== user?.id);
+  const nextSession = live.find((s) => s.status === 'CONFIRMED');
 
   let nextUp: Parameters<typeof NextUpCard>[0];
+  // The session the hero card already shows, so the list below does not repeat it.
+  let heroId: string | undefined;
   if (!hasSkills) {
     nextUp = {
       overline: 'Start here',
@@ -230,9 +235,21 @@ export function HomeScreen() {
       icon: 'mail-unread',
       onPress: () => navigation.navigate('LearningRequests'),
     };
+  } else if (invite) {
+    const from = invite.teacher._id === user?.id ? invite.learner.name : invite.teacher.name;
+    heroId = invite._id;
+    nextUp = {
+      overline: 'Session invite',
+      title: `${from.split(' ')[0]} suggested ${invite.skill.name}`,
+      body: `${formatSessionWhen(invite.scheduledAt)}, ${formatDuration(invite.durationMinutes)}. Accept it or suggest another time.`,
+      action: 'Answer',
+      icon: 'calendar',
+      onPress: () => navigation.navigate('SessionDetails', { sessionId: invite._id }),
+    };
   } else if (nextSession) {
     const partner =
       nextSession.teacher._id === user?.id ? nextSession.learner.name : nextSession.teacher.name;
+    heroId = nextSession._id;
     nextUp = {
       overline: `Next session · ${formatSessionWhen(nextSession.scheduledAt)}`,
       title: `${nextSession.skill.name} with ${partner.split(' ')[0]}`,
@@ -253,7 +270,7 @@ export function HomeScreen() {
   }
 
   // The hero already shows the next session; the list below starts after it.
-  const moreSessions = (upcoming?.items ?? []).slice(nextUp.icon === 'calendar' ? 1 : 0, 3);
+  const moreSessions = live.filter((s) => s._id !== heroId).slice(0, 2);
 
   return (
     <Screen scroll refreshing={state.refreshing} onRefresh={state.refresh}>

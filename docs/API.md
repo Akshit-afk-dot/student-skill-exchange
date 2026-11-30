@@ -289,14 +289,18 @@ Connect to the server origin with `auth: { token: accessToken }`.
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| POST | `/sessions` | ✓ | Schedule |
+| POST | `/sessions` | ✓ | Propose a session (an invitation, `SCHEDULED`) |
 | GET | `/sessions` | ✓ | List (`when`, `role`, `status`, `from`, `to`) |
-| GET | `/sessions/calendar?from=&to=` | ✓ | Calendar feed (max 1-year window) |
-| GET | `/sessions/:id` | ✓ | Detail |
-| PATCH | `/sessions/:id` | ✓ | Reschedule / edit |
-| POST | `/sessions/:id/confirm` | ✓ | Confirm attendance |
-| POST | `/sessions/:id/cancel` | ✓ | Cancel |
-| POST | `/sessions/:id/complete` | ✓ | Mark done — **both** participants must call |
+| GET | `/sessions/calendar?from=&to=` | ✓ | Calendar feed (max 1-year window; leaves out declined and expired) |
+| GET | `/sessions/:id` | ✓ | Detail, including `proposedBy` |
+| PATCH | `/sessions/:id` | ✓ | Edit. A new time, length, mode or place is a new proposal from the caller (back to `SCHEDULED`); a link or note is not |
+| POST | `/sessions/:id/confirm` | ✓ | Accept the invitation (only the student who did not propose it) → `CONFIRMED` |
+| POST | `/sessions/:id/decline` | ✓ | Decline it, optional `{ reason }` → `DECLINED` |
+| POST | `/sessions/:id/cancel` | ✓ | Cancel (or withdraw an unanswered invitation) |
+| POST | `/sessions/:id/complete` | ✓ | Mark done: `CONFIRMED` sessions only, and **both** participants must call |
+
+Only `CONFIRMED` sessions block time, get reminders and can be completed. An invitation
+nobody answers before its start time becomes `EXPIRED`.
 
 Rules enforced:
 - Both students must be connected (`403`).

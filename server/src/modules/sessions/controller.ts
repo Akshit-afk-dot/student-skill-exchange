@@ -10,6 +10,25 @@ const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id');
 /** ISO-8601 datetime, coerced to a Date so handlers never juggle strings. */
 const isoDate = z.coerce.date();
 
+/**
+ * A meeting link as people actually paste it: "meet.google.com/abc-defg-hij" is as good as
+ * the full address, so a missing "https://" is added rather than refused. Only web links
+ * are accepted (http or https, with a real domain), because the app opens this link for
+ * the other student.
+ */
+export const meetingLinkSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return value;
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  },
+  z
+    .url({ protocol: /^https?$/, hostname: /\.[a-z]{2,}$/i, error: 'Enter a meeting link, like meet.google.com/abc-defg-hij' })
+    .max(500)
+    .optional(),
+);
+
 const createSessionSchema = z.object({
   partnerId: objectId,
   role: z.enum(['TEACHER', 'LEARNER']),
@@ -17,7 +36,7 @@ const createSessionSchema = z.object({
   scheduledAt: isoDate,
   durationMinutes: z.coerce.number().int().min(15).max(480),
   mode: z.enum(SESSION_MODES),
-  meetingLink: z.url('Enter a valid meeting link').max(500).optional(),
+  meetingLink: meetingLinkSchema,
   location: z.string().trim().max(300).optional(),
   notes: z.string().trim().max(1000).optional(),
 });
@@ -27,7 +46,7 @@ const updateSessionSchema = z
     scheduledAt: isoDate.optional(),
     durationMinutes: z.coerce.number().int().min(15).max(480).optional(),
     mode: z.enum(SESSION_MODES).optional(),
-    meetingLink: z.url().max(500).optional(),
+    meetingLink: meetingLinkSchema,
     location: z.string().trim().max(300).optional(),
     notes: z.string().trim().max(1000).optional(),
   })
@@ -115,7 +134,7 @@ sessionsRouter.patch(
   }),
 );
 
-/** POST /sessions/:id/confirm */
+/** POST /sessions/:id/confirm — accept an invitation (only the student who was asked). */
 sessionsRouter.post(
   '/:id/confirm',
   requireAuth,
@@ -125,12 +144,26 @@ sessionsRouter.post(
   }),
 );
 
+/** POST /sessions/:id/decline — say no to an invitation, with an optional reason. */
+sessionsRouter.post(
+  '/:id/decline',
+  requireAuth,
+  writeLimiter,
+  // The body is optional: declining needs no reason.
+  validate({ params: objectIdParam, body: cancelSchema.optional().transform((b) => b ?? {}) }),
+  asyncHandler(async (req, res) => {
+    res.json({
+      data: await service.declineSession(req.params.id as string, currentUserId(req), req.body.reason),
+    });
+  }),
+);
+
 /** POST /sessions/:id/cancel */
 sessionsRouter.post(
   '/:id/cancel',
   requireAuth,
   writeLimiter,
-  validate({ params: objectIdParam, body: cancelSchema }),
+  validate({ params: objectIdParam, body: cancelSchema.optional().transform((b) => b ?? {}) }),
   asyncHandler(async (req, res) => {
     const session = await service.cancelSession(
       req.params.id as string,

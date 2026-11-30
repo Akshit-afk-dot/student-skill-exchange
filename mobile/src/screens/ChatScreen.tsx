@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,16 +19,17 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { chat } from '../api/endpoints';
+import { chat, sessions as sessionsApi } from '../api/endpoints';
 import { RT, emitTyping, joinConversation, leaveConversation, onEvent } from '../api/socket';
 import { LAYOUT_ANIMATIONS_SUPPORTED, PressableScale } from '../components/motion';
-import { Avatar, Banner, Body, Caption, Chip, IconButton, LoadingView, Row, Screen, Text } from '../components/ui';
+import { Avatar, Banner, Body, Button, Caption, Chip, IconButton, LoadingView, Row, Screen, Text } from '../components/ui';
 import { haptics } from '../haptics';
 import { dismissFromTray } from '../notifications/device';
 import { useAuth } from '../store/auth';
 import { useTheme } from '../theme';
+import { formatSessionWhen, proposerOf } from '../utils/format';
 import { offerEmailVerification } from '../utils/verification';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, LearningSession } from '../types';
 import type { RootStackParamList } from '../navigation/types';
 
 /** Messages from one person closer together than this are drawn as one group. */
@@ -139,6 +140,135 @@ function SendButton({ active, sending, onPress }: { active: boolean; sending: bo
         )}
       </Animated.View>
     </Pressable>
+  );
+}
+
+/**
+ * The sessions you have going with this person, pinned above the conversation: proposed
+ * ones waiting for an answer and confirmed ones coming up. Pinned rather than posted as a
+ * message, because it always shows where things stand now: a message saying "Priya
+ * proposed Thursday" would be wrong the moment she changed it. Answering your invitation
+ * takes one tap here, without leaving the chat.
+ */
+function SessionStrip({ partnerId, partnerName }: { partnerId: string; partnerName: string }) {
+  const t = useTheme();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { user } = useAuth();
+  const [items, setItems] = useState<LearningSession[]>([]);
+  const [accepting, setAccepting] = useState<string | null>(null);
+  const first = partnerName.split(' ')[0] ?? partnerName;
+
+  const load = useCallback(async () => {
+    try {
+      const page = await sessionsApi.list({ when: 'upcoming', page: 1 });
+      setItems(
+        page.items
+          .filter((s) => s.status === 'SCHEDULED' || s.status === 'CONFIRMED')
+          .filter((s) => s.teacher._id === partnerId || s.learner._id === partnerId)
+          .slice(0, 2),
+      );
+    } catch {
+      // The strip is a convenience; the chat works without it.
+    }
+  }, [partnerId]);
+
+  // Fresh whenever the chat comes into view, and live as either of you changes a session.
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+  useEffect(() => onEvent(RT.SESSION_UPDATED, () => void load()), [load]);
+
+  async function accept(id: string) {
+    setAccepting(id);
+    try {
+      await sessionsApi.confirm(id);
+      haptics.success();
+      await load();
+    } catch {
+      haptics.error();
+      // The session screen explains what went wrong (a clash, an expired time).
+      navigation.navigate('SessionDetails', { sessionId: id });
+    } finally {
+      setAccepting(null);
+    }
+  }
+
+  if (items.length === 0) return null;
+
+  return (
+    <View style={{ paddingHorizontal: t.spacing.page, paddingTop: t.spacing.sm, gap: t.spacing.xs }}>
+      {items.map((session) => {
+        const invitation = session.status === 'SCHEDULED';
+        const mine = String(proposerOf(session)) === user?.id;
+        const myTurn = invitation && !mine;
+        const status = !invitation ? 'Confirmed' : mine ? `Waiting for ${first}` : `${first} invited you`;
+        const tone = !invitation ? 'success' : myTurn ? 'primary' : 'warning';
+        const tint =
+          tone === 'success'
+            ? { bg: t.colors.successContainer, fg: t.colors.onSuccessContainer }
+            : tone === 'primary'
+              ? { bg: t.colors.primaryContainer, fg: t.colors.onPrimaryContainer }
+              : { bg: t.colors.warningContainer, fg: t.colors.onWarningContainer };
+
+        return (
+          <PressableScale
+            key={session._id}
+            onPress={() => navigation.navigate('SessionDetails', { sessionId: session._id })}
+            scaleTo={0.98}
+            accessibilityLabel={`${session.skill.name}, ${formatSessionWhen(session.scheduledAt)}. ${status}.`}
+            accessibilityHint="Opens the session"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: t.spacing.md,
+              backgroundColor: t.colors.surface,
+              borderRadius: t.radius.md,
+              borderWidth: 1,
+              borderColor: myTurn ? t.colors.primary : t.colors.border,
+              paddingVertical: t.spacing.sm,
+              paddingLeft: t.spacing.sm,
+              paddingRight: t.spacing.md,
+            }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 11,
+                backgroundColor: tint.bg,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name={invitation ? 'calendar-clear' : 'checkmark-circle'} size={18} color={tint.fg} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              {/* When leads, because it is what you are agreeing to; then what and where it stands. */}
+              <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 19, fontWeight: '700', color: t.colors.textPrimary }}>
+                {formatSessionWhen(session.scheduledAt)}
+              </Text>
+              <Caption numberOfLines={1}>
+                {session.skill.name} · {status}
+              </Caption>
+            </View>
+            {myTurn ? (
+              <Button
+                label="Accept"
+                variant="success"
+                size="sm"
+                fullWidth={false}
+                loading={accepting === session._id}
+                onPress={() => void accept(session._id)}
+              />
+            ) : (
+              <Ionicons name="chevron-forward" size={18} color={t.colors.textSecondary} />
+            )}
+          </PressableScale>
+        );
+      })}
+    </View>
   );
 }
 
@@ -350,6 +480,8 @@ export function ChatScreen() {
           <Banner tone="danger" text={error} />
         </View>
       ) : null}
+
+      <SessionStrip partnerId={partnerId} partnerName={partnerName} />
 
       {messages.length === 0 ? (
         // Nothing said yet: a friendly opening and a few ways to start, so the first

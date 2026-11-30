@@ -121,6 +121,11 @@ export function formatList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/** Who made a session's current proposal, so who is waiting and who answers. */
+export function proposerOf(session: { proposedBy?: string; createdBy?: string }): string | undefined {
+  return session.proposedBy ?? session.createdBy;
+}
+
 /** Colour tone for a session status chip. */
 export function statusTone(status: string): 'neutral' | 'primary' | 'success' | 'warning' | 'danger' {
   switch (status) {
@@ -133,12 +138,21 @@ export function statusTone(status: string): 'neutral' | 'primary' | 'success' | 
     case 'CANCELLED':
     case 'NO_SHOW':
       return 'danger';
+    // Not errors: an invitation that did not happen is neutral, like a declined request.
+    case 'DECLINED':
+    case 'EXPIRED':
     default:
       return 'neutral';
   }
 }
 
+const STATUS_LABEL: Record<string, string> = {
+  SCHEDULED: 'Awaiting reply',
+  NO_SHOW: 'Missed',
+};
+
 export function statusLabel(status: string): string {
+  if (STATUS_LABEL[status]) return STATUS_LABEL[status] as string;
   return status
     .toLowerCase()
     .split('_')

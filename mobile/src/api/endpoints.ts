@@ -261,7 +261,12 @@ export const sessions = {
   update: (id: string, body: Record<string, unknown>) =>
     api.patch<LearningSession>(`/sessions/${id}`, body),
 
+  /** Accept an invitation (or a suggested new time). */
   confirm: (id: string) => api.post<LearningSession>(`/sessions/${id}/confirm`),
+
+  /** Say no to an invitation. */
+  decline: (id: string, reason?: string) =>
+    api.post<LearningSession>(`/sessions/${id}/decline`, reason ? { reason } : {}),
 
   cancel: (id: string, reason?: string) =>
     api.post<LearningSession>(`/sessions/${id}/cancel`, { reason }),

@@ -19,7 +19,8 @@ async function sendSessionReminders(): Promise<void> {
 
   type Person = { _id: unknown; name: string; profileImage?: string; timezone?: string };
   const due = await Session.find({
-    status: { $in: ['SCHEDULED', 'CONFIRMED'] },
+    // Only accepted sessions: an unanswered invitation is not a plan.
+    status: 'CONFIRMED',
     scheduledAt: { $gt: now, $lte: inOneHour },
     reminderSentAt: { $exists: false },
   })
@@ -75,12 +76,26 @@ async function closeStaleSessions(): Promise<void> {
   const cutoff = new Date(Date.now() - 48 * 60 * 60_000);
 
   const result = await Session.updateMany(
-    { status: { $in: ['SCHEDULED', 'CONFIRMED'] }, scheduledAt: { $lt: cutoff } },
+    { status: 'CONFIRMED', scheduledAt: { $lt: cutoff } },
     { $set: { status: 'NO_SHOW' } },
   );
 
   if (result.modifiedCount > 0) {
     logger.info({ count: result.modifiedCount }, 'Stale sessions closed as NO_SHOW');
+  }
+}
+
+/**
+ * Session invitations nobody answered before the start time are over: mark them EXPIRED
+ * so they leave both calendars and the "waiting for" list.
+ */
+async function expireUnansweredSessions(): Promise<void> {
+  const result = await Session.updateMany(
+    { status: 'SCHEDULED', scheduledAt: { $lte: new Date() } },
+    { $set: { status: 'EXPIRED' } },
+  );
+  if (result.modifiedCount > 0) {
+    logger.info({ count: result.modifiedCount }, 'Unanswered session invitations expired');
   }
 }
 
@@ -120,6 +135,7 @@ function safely(name: string, fn: () => Promise<void>): () => void {
 export function startJobs(): void {
   tasks.push(cron.schedule('*/5 * * * *', safely('session-reminders', sendSessionReminders)));
   tasks.push(cron.schedule('0 * * * *', safely('close-stale-sessions', closeStaleSessions)));
+  tasks.push(cron.schedule('*/5 * * * *', safely('expire-session-invites', expireUnansweredSessions)));
   tasks.push(cron.schedule('0 3 * * *', safely('expire-requests', expireOldRequests)));
   tasks.push(cron.schedule('*/30 * * * *', safely('lift-suspensions', liftExpiredSuspensions)));
   // Expo has receipts ready about 15 minutes after a push; they say which phones to stop pushing to.
@@ -136,6 +152,7 @@ export async function stopJobs(): Promise<void> {
 export const __testables = {
   sendSessionReminders,
   closeStaleSessions,
+  expireUnansweredSessions,
   expireOldRequests,
   liftExpiredSuspensions,
 };

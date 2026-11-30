@@ -1,0 +1,41 @@
+/* global process, console */
+/**
+ * Publishes an over-the-air update to installed apps, with no new APK.
+ *
+ *   npm run update -- "Fix the session screen"            (to the preview channel)
+ *   npm run update -- "Fix the session screen" production
+ *
+ * Only JavaScript and images travel this way. A change to native code (a new library,
+ * permissions, app.json plugins, icons) needs a new build, and with it a new `version` in
+ * app.json: updates only reach builds of the same version (runtimeVersion "appVersion").
+ *
+ * The update is bundled with the same environment as the build profile it targets
+ * (EXPO_PUBLIC_API_URL from eas.json). Without that, the updated app would point at
+ * localhost.
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const [message, channel = 'preview'] = process.argv.slice(2);
+
+if (!message) {
+  console.error('Say what changed: npm run update -- "Fix the session screen" [preview|production]');
+  process.exit(1);
+}
+
+const eas = JSON.parse(fs.readFileSync(path.join(root, 'eas.json'), 'utf8'));
+const profile = Object.values(eas.build).find((p) => p.channel === channel);
+if (!profile) {
+  console.error(`No build profile in eas.json uses the channel "${channel}".`);
+  process.exit(1);
+}
+
+const result = spawnSync(
+  'npx',
+  ['eas-cli@latest', 'update', '--channel', channel, '--message', message, '--non-interactive'],
+  { cwd: root, stdio: 'inherit', shell: true, env: { ...process.env, ...(profile.env ?? {}) } },
+);
+process.exit(result.status ?? 1);

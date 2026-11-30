@@ -30,7 +30,8 @@ export type RootStackParamList = {
   Chat: { conversationId: string; partnerName: string; partnerId: string };
 
   MySessions: undefined;
-  ScheduleSession: { partnerId: string; partnerName: string; skillId?: string };
+  /** With `sessionId`, proposes a new time for that session instead of booking a new one. */
+  ScheduleSession: { partnerId: string; partnerName: string; skillId?: string; sessionId?: string };
   SessionDetails: { sessionId: string };
   Calendar: undefined;
 

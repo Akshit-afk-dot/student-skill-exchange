@@ -34,6 +34,8 @@ const KINDS: Record<string, Kind> = {
   NEW_MATCH: { icon: 'sparkles', tone: 'primary', category: 'requests' },
   SESSION_REMINDER: { icon: 'alarm', tone: 'primary', category: 'reminders' },
   SESSION_SCHEDULED: { icon: 'calendar-clear', tone: 'primary', category: 'sessions' },
+  SESSION_ACCEPTED: { icon: 'checkmark-circle', tone: 'success', category: 'sessions' },
+  SESSION_DECLINED: { icon: 'calendar-clear', tone: 'neutral', category: 'sessions' },
   SESSION_CANCELLED: { icon: 'calendar-clear', tone: 'neutral', category: 'sessions' },
   SESSION_COMPLETED: { icon: 'checkmark-done', tone: 'success', category: 'sessions' },
   REVIEW_RECEIVED: { icon: 'star', tone: 'reward', category: 'achievements' },

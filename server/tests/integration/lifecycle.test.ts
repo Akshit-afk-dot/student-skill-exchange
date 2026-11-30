@@ -441,11 +441,22 @@ describe('sessions', () => {
       meetingLink: 'https://meet.example.com/abc',
     };
 
-    await request(getApp())
+    const first = await request(getApp())
       .post(`${API}/sessions`)
       .set(auth(aarav.accessToken))
       .send({ ...payload, scheduledAt: start })
       .expect(201);
+
+    // An unanswered invitation holds no time: an overlapping one can still be proposed.
+    const overlapping = await request(getApp())
+      .post(`${API}/sessions`)
+      .set(auth(aarav.accessToken))
+      .send({ ...payload, scheduledAt: futureDate(24.5) })
+      .expect(201);
+    await request(getApp()).post(`${API}/sessions/${overlapping.body.data._id}/cancel`).set(auth(aarav.accessToken)).expect(200);
+
+    // Once accepted, it does.
+    await request(getApp()).post(`${API}/sessions/${first.body.data._id}/confirm`).set(auth(priya.accessToken)).expect(200);
 
     // Starts 30 minutes into the existing 60-minute session.
     const clash = await request(getApp())
@@ -505,7 +516,7 @@ describe('sessions', () => {
     // Move it into the past so completion is allowed.
     await Session.updateOne(
       { _id: sessionId },
-      { $set: { scheduledAt: new Date(Date.now() - 2 * 3600_000) } },
+      { $set: { scheduledAt: new Date(Date.now() - 2 * 3600_000), status: 'CONFIRMED' } },
     );
 
     const firstConfirm = await request(getApp())
@@ -553,6 +564,10 @@ describe('sessions', () => {
         meetingLink: 'https://meet.example.com/abc',
       })
       .expect(201);
+    await request(getApp())
+      .post(`${API}/sessions/${created.body.data._id}/confirm`)
+      .set(auth(priya.accessToken))
+      .expect(200);
 
     await request(getApp())
       .post(`${API}/sessions/${created.body.data._id}/complete`)
@@ -648,7 +663,7 @@ describe('reviews', () => {
     const sessionId = created.body.data._id;
     await Session.updateOne(
       { _id: sessionId },
-      { $set: { scheduledAt: new Date(Date.now() - 2 * 3600_000) } },
+      { $set: { scheduledAt: new Date(Date.now() - 2 * 3600_000), status: 'CONFIRMED' } },
     );
 
     await request(getApp())
@@ -812,7 +827,7 @@ describe('gamification', () => {
 
     await Session.updateOne(
       { _id: created.body.data._id },
-      { $set: { scheduledAt: new Date(Date.now() - 2 * 3600_000) } },
+      { $set: { scheduledAt: new Date(Date.now() - 2 * 3600_000), status: 'CONFIRMED' } },
     );
 
     await request(getApp())

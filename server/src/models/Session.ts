@@ -25,6 +25,12 @@ export interface ISession {
   cancelReason?: string;
   reminderSentAt?: Date;
   createdBy: Types.ObjectId;
+  /**
+   * Who made the current proposal, so who is waiting and who must answer. A new time
+   * suggested by the other student makes them the proposer. Older sessions have none;
+   * read it through `proposerOf`, which falls back to `createdBy`.
+   */
+  proposedBy?: Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,6 +55,7 @@ const sessionSchema = new Schema<ISession>(
     cancelReason: { type: String, maxlength: 500 },
     reminderSentAt: { type: Date },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    proposedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true, toJSON: { virtuals: true } },
 );

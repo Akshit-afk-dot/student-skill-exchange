@@ -167,6 +167,24 @@ only applies in development — production builds use the configured URL verbati
 
 ---
 
+### Over-the-air updates
+
+Builds include `expo-updates`, so most changes reach installed apps without a new APK.
+From `mobile/`:
+
+```bash
+npm run update -- "What changed"
+```
+
+That publishes to the `preview` channel, which the preview APKs listen to (add
+`production` after the message for production builds). Apps pick the update up the next
+time they are opened. It bundles with the same `EXPO_PUBLIC_API_URL` as the build profile.
+
+Only JavaScript and images travel this way. A native change (a new library, permissions,
+`app.json` plugins, icons) needs a new build, and with it a higher `version` in
+`app.json`: updates only reach builds with the same version (`runtimeVersion` uses the
+`appVersion` policy), so an update can never reach an app it would crash.
+
 ## Optional integrations
 
 Cloudinary, push notifications, Google sign-in and SMTP each have a step-by-step credential

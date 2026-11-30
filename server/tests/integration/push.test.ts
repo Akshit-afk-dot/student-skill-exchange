@@ -169,9 +169,9 @@ describe('push delivery', () => {
     await pushesSettled();
 
     const [message] = sent;
-    expect(message?.title).toBe('Figma session booked');
+    expect(message?.title).toBe('Figma session invite');
     // 15:00 UTC is 10:00 am in New York (11:00 am in summer, but this is November).
-    expect(message?.body).toMatch(/^Aarav Mehta booked \w{3} \d{1,2} \w{3}, (10|11):00 am · Online$/);
+    expect(message?.body).toMatch(/^Aarav Mehta suggests \w{3} \d{1,2} \w{3}, (10|11):00 am · Online$/);
     expect(message?.channelId).toBe('sessions');
   });
 

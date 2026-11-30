@@ -310,7 +310,7 @@ describe('review moderation', () => {
     const sessionId = created.body.data._id;
     await Session.updateOne(
       { _id: sessionId },
-      { $set: { scheduledAt: new Date(Date.now() - 7200_000) } },
+      { $set: { scheduledAt: new Date(Date.now() - 7200_000), status: 'CONFIRMED' } },
     );
     await request(getApp())
       .post(`${API}/sessions/${sessionId}/complete`)

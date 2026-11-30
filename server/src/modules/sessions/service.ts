@@ -40,6 +40,15 @@ function assertParticipant(session: SessionDoc, userId: string): void {
   if (!isParticipant) throw ApiError.forbidden('You are not part of this session');
 }
 
+/** Who made the current proposal. Older sessions predate the field and use their creator. */
+export function proposerOf(session: Pick<SessionDoc, 'proposedBy' | 'createdBy'>): string {
+  return String(session.proposedBy ?? session.createdBy);
+}
+
+function partnerOf(session: SessionDoc, userId: string): Types.ObjectId {
+  return String(session.teacher) === userId ? session.learner : session.teacher;
+}
+
 async function loadSession(sessionId: string): Promise<SessionDoc> {
   if (!Types.ObjectId.isValid(sessionId)) throw ApiError.badRequest('Invalid session id');
   const session = await Session.findById(sessionId);
@@ -48,7 +57,11 @@ async function loadSession(sessionId: string): Promise<SessionDoc> {
 }
 
 /**
- * Detects a clash with another live session for either participant.
+ * Detects a clash with another accepted session for either participant.
+ *
+ * Only CONFIRMED sessions hold time. An unanswered invitation does not, or one student
+ * could block another's evening by proposing and never following up. The check runs when
+ * a time is proposed and again when it is accepted.
  *
  * Two sessions overlap when each starts before the other ends. Expressed against stored
  * fields that is: existing.scheduledAt < newEnd AND existing end > newStart, where the
@@ -63,7 +76,7 @@ async function assertNoClash(
   const endsAt = new Date(startsAt.getTime() + durationMinutes * 60_000);
 
   const filter: Record<string, unknown> = {
-    status: { $in: ['SCHEDULED', 'CONFIRMED'] },
+    status: 'CONFIRMED',
     $or: [{ teacher: { $in: participantIds } }, { learner: { $in: participantIds } }],
     scheduledAt: { $lt: endsAt },
     $expr: {
@@ -128,8 +141,10 @@ export async function createSession(
     meetingLink: input.meetingLink,
     location: input.location,
     notes: input.notes,
+    // An invitation until the other student accepts it.
     status: 'SCHEDULED',
     createdBy: userId,
+    proposedBy: userId,
   });
 
   const partnerId = String(input.role === 'TEACHER' ? learner : teacher);
@@ -140,8 +155,8 @@ export async function createSession(
   await notify({
     user: partnerId,
     type: 'SESSION_SCHEDULED',
-    title: `${skill.name} session booked`,
-    body: `${creator?.name ?? 'Your partner'} booked ${formatWhen(input.scheduledAt, zone)} · ${sessionPlace(input.mode, input.location)}`,
+    title: `${skill.name} session invite`,
+    body: `${creator?.name ?? 'Your partner'} suggests ${formatWhen(input.scheduledAt, zone)} · ${sessionPlace(input.mode, input.location)}`,
     data: { sessionId: String(session._id), screen: 'SessionDetails', ...actorData(creator) },
     collapseId: `session:${String(session._id)}`,
   });
@@ -210,8 +225,8 @@ export async function updateSession(
   const session = await loadSession(sessionId);
   assertParticipant(session, userId);
 
-  if (session.status === 'COMPLETED' || session.status === 'CANCELLED') {
-    throw ApiError.conflict(`A ${session.status.toLowerCase()} session cannot be changed`);
+  if (session.status !== 'SCHEDULED' && session.status !== 'CONFIRMED') {
+    throw ApiError.conflict(`A ${session.status.toLowerCase().replace('_', ' ')} session cannot be changed`);
   }
 
   const nextStart = patch.scheduledAt ?? session.scheduledAt;
@@ -220,10 +235,22 @@ export async function updateSession(
   if (patch.scheduledAt && patch.scheduledAt.getTime() <= Date.now()) {
     throw ApiError.badRequest('Sessions must be scheduled in the future');
   }
-  if (patch.scheduledAt || patch.durationMinutes) {
+
+  // Changing when, how long or where is a new proposal the other student has to agree to.
+  // That is also how "suggest another time" works: the answer to an invitation is a
+  // counter-invitation. A new meeting link or note is just a detail.
+  const changed = (a: unknown, b: unknown) => a !== undefined && String(a) !== String(b ?? '');
+  const reproposed =
+    (patch.scheduledAt !== undefined && patch.scheduledAt.getTime() !== session.scheduledAt.getTime()) ||
+    changed(patch.durationMinutes, session.durationMinutes) ||
+    changed(patch.mode, session.mode) ||
+    changed(patch.location, session.location);
+
+  if (reproposed) {
     await assertNoClash([session.teacher, session.learner], nextStart, nextDuration, session._id);
   }
 
+  const wasConfirmed = session.status === 'CONFIRMED';
   if (patch.scheduledAt) session.scheduledAt = patch.scheduledAt;
   if (patch.durationMinutes) session.durationMinutes = patch.durationMinutes;
   if (patch.mode) session.mode = patch.mode;
@@ -231,15 +258,17 @@ export async function updateSession(
   if (patch.location !== undefined) session.location = patch.location;
   if (patch.notes !== undefined) session.notes = patch.notes;
 
-  // A reschedule invalidates the previous confirmation and any reminder already sent.
-  if (patch.scheduledAt) {
+  if (reproposed) {
     session.status = 'SCHEDULED';
+    session.proposedBy = new Types.ObjectId(userId);
     session.reminderSentAt = undefined;
   }
 
   await session.save();
 
-  const otherId = String(session.teacher) === userId ? session.learner : session.teacher;
+  const otherId = partnerOf(session, userId);
+  // Their copy of the old invitation is answered by this one.
+  await resolveNotifications(userId, ['SESSION_SCHEDULED'], { sessionId: String(session._id) });
   const [editor, skill, zone] = await Promise.all([
     User.findById(userId).select('name profileImage').lean(),
     Skill.findById(session.skill).select('name').lean(),
@@ -247,13 +276,17 @@ export async function updateSession(
   ]);
   const skillName = skill?.name ?? 'Your';
   const who = editor?.name ?? 'Your partner';
+  const where = sessionPlace(session.mode, session.location);
   await notify({
     user: otherId,
     type: 'SESSION_SCHEDULED',
-    // A new time is the news; anything else is a detail they can open.
-    title: patch.scheduledAt ? `${skillName} session moved` : `${skillName} session updated`,
-    body: patch.scheduledAt
-      ? `Now ${formatWhen(session.scheduledAt, zone)} · ${sessionPlace(session.mode, session.location)}`
+    title: !reproposed
+      ? `${skillName} session updated`
+      : wasConfirmed
+        ? `${skillName} session: new time`
+        : `New time for ${skillName}`,
+    body: reproposed
+      ? `${who} suggests ${formatWhen(session.scheduledAt, zone)} · ${where}`
       : `${who} changed the details for ${formatWhen(session.scheduledAt, zone)}.`,
     data: { sessionId: String(session._id), screen: 'SessionDetails', ...actorData(editor) },
     collapseId: `session:${String(session._id)}`,
@@ -263,19 +296,84 @@ export async function updateSession(
   return session.populate(POPULATE);
 }
 
+/** Checks the caller is the one being asked: a participant, and not the proposer. */
+function assertCanAnswer(session: SessionDoc, userId: string): void {
+  if (session.status !== 'SCHEDULED') {
+    throw ApiError.conflict(
+      session.status === 'CONFIRMED'
+        ? 'This session is already confirmed'
+        : `This invitation is no longer open (the session is ${session.status.toLowerCase().replace('_', ' ')})`,
+    );
+  }
+  if (proposerOf(session) === userId) {
+    throw ApiError.conflict('You proposed this time, so the other student has to answer it');
+  }
+  if (session.scheduledAt.getTime() <= Date.now()) {
+    throw ApiError.conflict('This invitation expired: the time has already passed');
+  }
+}
+
+/** Accepts an invitation (or a suggested new time). The session is then on. */
 export async function confirmSession(sessionId: string, userId: string) {
   const session = await loadSession(sessionId);
   assertParticipant(session, userId);
+  assertCanAnswer(session, userId);
 
-  if (session.status !== 'SCHEDULED') {
-    throw ApiError.conflict(`Only a scheduled session can be confirmed (this one is ${session.status})`);
-  }
+  // Something else may have been booked into this slot since it was proposed.
+  await assertNoClash([session.teacher, session.learner], session.scheduledAt, session.durationMinutes, session._id);
+
   session.status = 'CONFIRMED';
   await session.save();
   await resolveNotifications(userId, ['SESSION_SCHEDULED'], { sessionId: String(session._id) });
 
-  const otherId = String(session.teacher) === userId ? session.learner : session.teacher;
-  emitToUser(String(otherId), RT.SESSION_UPDATED, { sessionId: String(session._id) });
+  const proposerId = proposerOf(session);
+  const [accepter, skill, zone] = await Promise.all([
+    User.findById(userId).select('name profileImage').lean(),
+    Skill.findById(session.skill).select('name').lean(),
+    timeZoneOf(proposerId),
+  ]);
+  await notify({
+    user: proposerId,
+    type: 'SESSION_ACCEPTED',
+    title: `${skill?.name ?? 'Your'} session confirmed`,
+    body: `${accepter?.name ?? 'Your partner'} accepted ${formatWhen(session.scheduledAt, zone)} · ${sessionPlace(session.mode, session.location)}`,
+    data: { sessionId: String(session._id), screen: 'SessionDetails', ...actorData(accepter) },
+    collapseId: `session:${String(session._id)}`,
+  });
+  emitToUser(proposerId, RT.SESSION_UPDATED, { sessionId: String(session._id) });
+
+  return session.populate(POPULATE);
+}
+
+/** Says no to an invitation. The proposer is told kindly; the session leaves both calendars. */
+export async function declineSession(sessionId: string, userId: string, reason?: string) {
+  const session = await loadSession(sessionId);
+  assertParticipant(session, userId);
+  assertCanAnswer(session, userId);
+
+  session.status = 'DECLINED';
+  session.cancelledBy = new Types.ObjectId(userId);
+  if (reason?.trim()) session.cancelReason = reason.trim();
+  await session.save();
+  await resolveNotifications(userId, ['SESSION_SCHEDULED'], { sessionId: String(session._id) });
+
+  const proposerId = proposerOf(session);
+  const [decliner, skill, zone] = await Promise.all([
+    User.findById(userId).select('name profileImage').lean(),
+    Skill.findById(session.skill).select('name').lean(),
+    timeZoneOf(proposerId),
+  ]);
+  await notify({
+    user: proposerId,
+    type: 'SESSION_DECLINED',
+    title: `${skill?.name ?? 'Your'} session declined`,
+    body:
+      `${decliner?.name ?? 'Your partner'} can’t make ${formatWhen(session.scheduledAt, zone)}.` +
+      (reason?.trim() ? ` “${clip(reason, 90)}”` : ''),
+    data: { sessionId: String(session._id), screen: 'SessionDetails', ...actorData(decliner) },
+    collapseId: `session:${String(session._id)}`,
+  });
+  emitToUser(proposerId, RT.SESSION_UPDATED, { sessionId: String(session._id) });
 
   return session.populate(POPULATE);
 }
@@ -285,8 +383,10 @@ export async function cancelSession(sessionId: string, userId: string, reason?: 
   assertParticipant(session, userId);
 
   if (session.status === 'COMPLETED') throw ApiError.conflict('A completed session cannot be cancelled');
-  if (session.status === 'CANCELLED') return session.populate(POPULATE);
+  if (session.status !== 'SCHEDULED' && session.status !== 'CONFIRMED') return session.populate(POPULATE);
 
+  // Cancelling an invitation nobody has accepted yet is withdrawing it.
+  const withdrawn = session.status === 'SCHEDULED';
   session.status = 'CANCELLED';
   session.cancelledBy = new Types.ObjectId(userId);
   if (reason) session.cancelReason = reason;
@@ -310,9 +410,9 @@ export async function cancelSession(sessionId: string, userId: string, reason?: 
   await notify({
     user: otherId,
     type: 'SESSION_CANCELLED',
-    title: `${skill?.name ?? 'Your'} session cancelled`,
+    title: withdrawn ? `${skill?.name ?? 'Session'} invite withdrawn` : `${skill?.name ?? 'Your'} session cancelled`,
     body:
-      `${canceller?.name ?? 'Your partner'} cancelled ${formatWhen(session.scheduledAt, zone)}.` +
+      `${canceller?.name ?? 'Your partner'} ${withdrawn ? 'withdrew the invite for' : 'cancelled'} ${formatWhen(session.scheduledAt, zone)}.` +
       (reason?.trim() ? ` “${clip(reason, 90)}”` : ''),
     data: { sessionId: String(session._id), screen: 'MySessions', ...actorData(canceller) },
     // Replaces the "booked" notification if it is still on their phone.
@@ -343,11 +443,18 @@ export async function completeSession(
   const session = await loadSession(sessionId);
   assertParticipant(session, userId);
 
-  if (session.status === 'CANCELLED') throw ApiError.conflict('This session was cancelled');
+  if (session.status === 'COMPLETED') return { session, fullyCompleted: true };
+  if (session.status !== 'CONFIRMED') {
+    // Only an accepted session happened by agreement; anything else cannot count.
+    throw ApiError.conflict(
+      session.status === 'SCHEDULED'
+        ? 'This session was never accepted, so it cannot be marked done'
+        : `This session was ${session.status.toLowerCase().replace('_', ' ')}`,
+    );
+  }
   if (session.scheduledAt.getTime() > Date.now()) {
     throw ApiError.badRequest('A session cannot be completed before it starts');
   }
-  if (session.status === 'COMPLETED') return { session, fullyCompleted: true };
 
   const already = session.completedBy.some((id) => String(id) === userId);
   // Re-confirming is a no-op rather than a second nudge to the other student.
@@ -465,6 +572,8 @@ export async function calendar(userId: string, from: Date, to: Date): Promise<Ca
   const rows = await Session.find({
     $or: [{ teacher: uid }, { learner: uid }],
     scheduledAt: { $gte: from, $lte: to },
+    // Invitations that never happened do not belong on a calendar.
+    status: { $nin: ['DECLINED', 'EXPIRED'] },
   })
     .populate<{ teacher: { _id: Types.ObjectId; name: string; profileImage?: string } }>(
       'teacher',

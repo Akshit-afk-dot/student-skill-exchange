@@ -23,6 +23,7 @@ import {
   formatDuration,
   formatSessionWhen,
   formatTime,
+  proposerOf,
   reasonText,
   statusLabel,
   statusTone,
@@ -323,7 +324,15 @@ export function SessionCard({
   const t = useTheme();
   const isTeacher = session.teacher._id === currentUserId;
   const partner = isTeacher ? session.learner : session.teacher;
-  const over = session.status === 'CANCELLED' || session.status === 'COMPLETED' || session.status === 'NO_SHOW';
+  const over = !['SCHEDULED', 'CONFIRMED'].includes(session.status);
+  // An invitation reads from your side: one you were sent, or one you are waiting on.
+  const proposedByMe = String(proposerOf(session)) === currentUserId;
+  const chip =
+    session.status === 'SCHEDULED'
+      ? proposedByMe
+        ? { label: `Waiting for ${partner.name.split(' ')[0]}`, tone: 'warning' as const }
+        : { label: 'Invitation', tone: 'primary' as const }
+      : { label: statusLabel(session.status), tone: statusTone(session.status) };
 
   return (
     <AnimatedListItem index={index}>
@@ -341,7 +350,7 @@ export function SessionCard({
                 label={isTeacher ? 'You teach' : 'You learn'}
                 tone={isTeacher ? 'teach' : 'learn'}
               />
-              <Chip label={statusLabel(session.status)} tone={statusTone(session.status)} />
+              <Chip label={chip.label} tone={chip.tone} />
             </Row>
 
             <Heading numberOfLines={1} style={{ marginTop: 4 }}>
