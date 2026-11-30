@@ -33,9 +33,13 @@ if (!profile) {
   process.exit(1);
 }
 
-const result = spawnSync(
-  'npx',
-  ['eas-cli@latest', 'update', '--channel', channel, '--message', message, '--non-interactive'],
-  { cwd: root, stdio: 'inherit', shell: true, env: { ...process.env, ...(profile.env ?? {}) } },
-);
+// The shell (needed for npx on Windows) splits on spaces, so each argument is quoted.
+const quote = (arg) => `"${String(arg).replace(/"/g, '\\"')}"`;
+const args = ['eas-cli@latest', 'update', '--channel', channel, '--message', message, '--non-interactive'];
+const result = spawnSync('npx', args.map(quote), {
+  cwd: root,
+  stdio: 'inherit',
+  shell: true,
+  env: { ...process.env, ...(profile.env ?? {}) },
+});
 process.exit(result.status ?? 1);
