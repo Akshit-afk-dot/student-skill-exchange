@@ -14,6 +14,10 @@ const recommendationsSchema = z.object({
     .optional(),
   minScore: z.coerce.number().min(0).max(1).optional(),
   skill: z.string().regex(/^[0-9a-fA-F]{24}$/).optional(),
+  freshOnly: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
 });
 
 export const matchingRouter = Router();

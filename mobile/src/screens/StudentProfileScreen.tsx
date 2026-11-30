@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { Alert, RefreshControl, ScrollView, View } from 'react-native';
 import { connections, matching, users as usersApi } from '../api/endpoints';
 import { FadeInView } from '../components/motion';
@@ -146,7 +146,9 @@ export function StudentProfileScreen() {
     async () =>
       Promise.all([
         usersApi.profile(userId),
-        connections.with(userId).catch(() => ({ connected: false, conversationId: null })),
+        connections
+          .with(userId)
+          .catch(() => ({ connected: false, conversationId: null, pendingRequest: null })),
         // The match explanation is a nice-to-have; a failure should not blank the page.
         isSelf ? Promise.resolve(null) : matching.explain(userId).catch(() => null),
       ]),
@@ -154,6 +156,16 @@ export function StudentProfileScreen() {
   );
 
   const state = useAsync(load, [userId]);
+
+  // Back from sending a request (or from Requests), the bottom button must say so at once.
+  const refresh = state.refresh;
+  const focusedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedOnce.current) refresh();
+      focusedOnce.current = true;
+    }, [refresh]),
+  );
 
   const setBlocked = useAction(async (blocked: boolean) => {
     if (blocked) {
@@ -506,6 +518,21 @@ export function StudentProfileScreen() {
                 />
               </View>
             </Row>
+          ) : connection.pendingRequest?.direction === 'sent' ? (
+            // Already asked: say so, instead of offering a request the server would refuse.
+            <Button
+              label={`Request sent${connection.pendingRequest.skill ? ` · ${connection.pendingRequest.skill}` : ''}`}
+              variant="secondary"
+              icon="checkmark"
+              accessibilityLabel={`Request sent to ${firstName}. Opens your requests`}
+              onPress={() => navigation.navigate('LearningRequests')}
+            />
+          ) : connection.pendingRequest?.direction === 'received' ? (
+            <Button
+              label={`Answer ${firstName}'s request`}
+              icon="mail-unread"
+              onPress={() => navigation.navigate('LearningRequests')}
+            />
           ) : (
             <Button
               label={`Send ${firstName} a request`}

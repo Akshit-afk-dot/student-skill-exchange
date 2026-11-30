@@ -1,5 +1,10 @@
 import { Types } from 'mongoose';
-import { Connection, Conversation, pairKeyOf } from '../../models';
+import {
+  Connection,
+  Conversation,
+  LearningRequest,
+  pairKeyOf,
+} from '../../models';
 import { ApiError } from '../../utils/errors';
 import { paginate, type Paginated } from '../../utils/pagination';
 
@@ -86,6 +91,32 @@ export async function removeConnection(connectionId: string, userId: string): Pr
 
   connection.active = false;
   await connection.save();
+}
+
+/**
+ * An open learning request between two students, from `userId`'s side: one they sent and
+ * are waiting on, or one they received and have not answered.
+ */
+export async function pendingRequestBetween(
+  userId: string,
+  otherId: string,
+): Promise<{ id: string; direction: 'sent' | 'received'; skill: string } | null> {
+  const request = await LearningRequest.findOne({
+    status: 'PENDING',
+    $or: [
+      { sender: userId, receiver: otherId },
+      { sender: otherId, receiver: userId },
+    ],
+  })
+    .sort({ createdAt: -1 })
+    .populate<{ skill: { name: string } }>('skill', 'name')
+    .lean();
+  if (!request) return null;
+  return {
+    id: String(request._id),
+    direction: String(request.sender) === userId ? 'sent' : 'received',
+    skill: request.skill?.name ?? '',
+  };
 }
 
 export async function isConnected(a: string, b: string): Promise<boolean> {

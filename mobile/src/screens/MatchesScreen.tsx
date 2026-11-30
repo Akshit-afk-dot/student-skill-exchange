@@ -1,8 +1,9 @@
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { matching } from '../api/endpoints';
+import { RT, onEvent } from '../api/socket';
 import { MatchCard } from '../components/cards';
 import { Animated, FadeInDown, LAYOUT_ANIMATIONS_SUPPORTED, SkeletonList } from '../components/motion';
 import {
@@ -102,6 +103,25 @@ export function MatchesScreen() {
   const state = useAsync(load, [twoWayOnly]);
   const weights = useAsync(async () => matching.weights(), []);
 
+  // The tab stays mounted, so it refreshes quietly whenever it comes back into view (after
+  // sending a request, adding a skill) and the moment a request is sent or answered.
+  const refresh = state.refresh;
+  const focusedOnce = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (focusedOnce.current) refresh();
+      focusedOnce.current = true;
+    }, [refresh]),
+  );
+  useEffect(() => {
+    const offNew = onEvent(RT.REQUEST_NEW, refresh);
+    const offUpdated = onEvent(RT.REQUEST_UPDATED, refresh);
+    return () => {
+      offNew();
+      offUpdated();
+    };
+  }, [refresh]);
+
   return (
     <Screen padded={false} edges={['top']}>
       <View style={{ paddingHorizontal: t.spacing.page, paddingTop: t.spacing.lg, paddingBottom: t.spacing.sm }}>
@@ -179,6 +199,12 @@ export function MatchesScreen() {
                   ...(item.theyTeachYouWant[0] ? { skillId: item.theyTeachYouWant[0].id } : {}),
                 })
               }
+              onMessage={() =>
+                item.conversationId
+                  ? navigation.navigate('Chat', { conversationId: item.conversationId, partnerName: item.name, partnerId: item.id })
+                  : navigation.navigate('StudentProfile', { userId: item.id })
+              }
+              onOpenRequests={() => navigation.navigate('LearningRequests')}
             />
           )}
         />

@@ -23,7 +23,11 @@ connectionsRouter.get(
   }),
 );
 
-/** GET /connections/with/:id — the conversation id for a given student, if any. */
+/**
+ * GET /connections/with/:id — where the caller stands with a student: connected (with the
+ * chat to open), or a request waiting in either direction, so the profile never offers a
+ * request the server would refuse as a duplicate.
+ */
 connectionsRouter.get(
   '/with/:id',
   requireAuth,
@@ -31,11 +35,12 @@ connectionsRouter.get(
   asyncHandler(async (req, res) => {
     const otherId = req.params.id as string;
     const userId = currentUserId(req);
-    const [connected, conversationId] = await Promise.all([
+    const [connected, conversationId, pendingRequest] = await Promise.all([
       service.isConnected(userId, otherId),
       service.getConversationFor(userId, otherId),
+      service.pendingRequestBetween(userId, otherId),
     ]);
-    res.json({ data: { connected, conversationId } });
+    res.json({ data: { connected, conversationId, pendingRequest } });
   }),
 );
 

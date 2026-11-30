@@ -177,7 +177,8 @@ export function HomeScreen() {
   const load = useCallback(
     async () =>
       Promise.all([
-        matching.recommendations({ limit: 8 }),
+        // "For you" is for people you could still reach out to.
+        matching.recommendations({ limit: 8, freshOnly: true }),
         sessions.list({ when: 'upcoming', page: 1 }),
         requests.pendingCount(),
         gamification.analytics(),

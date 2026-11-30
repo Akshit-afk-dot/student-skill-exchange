@@ -84,7 +84,17 @@ export interface MatchCandidate extends PublicUser {
   youTeachTheyWant: Array<{ id: string; name: string; level: string }>;
   overlapMinutes: number;
   distanceKm?: number;
+  /**
+   * Where the two of you already stand. A match you are in touch with stays in the list,
+   * marked, rather than vanishing: on a small campus those can be most of your matches,
+   * and an empty tab reads as broken.
+   */
+  relation: MatchRelation;
+  /** For CONNECTED: the chat to open. */
+  conversationId?: string;
 }
+
+export type MatchRelation = 'NONE' | 'CONNECTED' | 'REQUEST_SENT' | 'REQUEST_RECEIVED';
 
 export interface RecommendationOptions {
   page: number;
@@ -94,6 +104,8 @@ export interface RecommendationOptions {
   /** Drop candidates below this score, 0..1. */
   minScore?: number;
   skill?: string;
+  /** Only students you have no connection or open request with (the Home carousel). */
+  freshOnly?: boolean;
 }
 
 /**
@@ -141,7 +153,7 @@ export async function getRecommendations(
       { $group: { _id: '$user' } },
       { $limit: CANDIDATE_CAP },
     ]),
-    Connection.find({ participants: myId, active: true }).select('participants').lean(),
+    Connection.find({ participants: myId, active: true }).select('participants conversation').lean(),
     LearningRequest.find({
       status: 'PENDING',
       $or: [{ sender: myId }, { receiver: myId }],
@@ -150,16 +162,27 @@ export async function getRecommendations(
       .lean(),
   ]);
 
-  // Already-connected students and open requests belong on other screens; showing them
-  // as "recommended" would invite duplicate requests the unique index then rejects.
-  const excluded = new Set<string>([userId]);
+  // Students you already connected with, or have an open request with, keep their place
+  // but are marked, so the card offers "Message" or "Request sent" rather than a second
+  // request the unique index would reject. `freshOnly` leaves them out entirely.
+  const relations = new Map<string, { relation: MatchRelation; conversationId?: string }>();
   for (const c of connections) {
-    for (const p of c.participants) excluded.add(String(p));
+    for (const p of c.participants) {
+      if (String(p) === userId) continue;
+      relations.set(String(p), {
+        relation: 'CONNECTED',
+        ...(c.conversation ? { conversationId: String(c.conversation) } : {}),
+      });
+    }
   }
   for (const r of pendingRequests) {
-    excluded.add(String(r.sender));
-    excluded.add(String(r.receiver));
+    const sent = String(r.sender) === userId;
+    const other = String(sent ? r.receiver : r.sender);
+    if (!relations.has(other)) relations.set(other, { relation: sent ? 'REQUEST_SENT' : 'REQUEST_RECEIVED' });
   }
+
+  const excluded = new Set<string>([userId]);
+  if (options.freshOnly) for (const id of relations.keys()) excluded.add(id);
   // A block in either direction removes the pair from each other's recommendations.
   for (const id of await blockedEitherWay(userId)) excluded.add(String(id));
 
@@ -196,9 +219,13 @@ export async function getRecommendations(
     filtered = filtered.filter((s) => s.result.score >= options.minScore!);
   }
 
-  // Reciprocal exchanges outrank one-way matches at equal score, which is the whole
-  // premise of the platform.
+  // People you could still reach out to come first, then the ones you are already in
+  // touch with. Within each, reciprocal exchanges outrank one-way matches, which is the
+  // whole premise of the platform, then the score decides.
+  const isNew = (id: unknown) => !relations.has(String(id));
   filtered.sort((a, b) => {
+    const fresh = Number(isNew(b.candidate._id)) - Number(isNew(a.candidate._id));
+    if (fresh !== 0) return fresh;
     if (a.result.twoWay !== b.result.twoWay) return a.result.twoWay ? -1 : 1;
     return b.result.score - a.result.score;
   });
@@ -243,7 +270,10 @@ export async function getRecommendations(
         level: p.teacherLevel,
       })),
       overlapMinutes: result.overlapMinutes,
+      relation: relations.get(String(candidate._id))?.relation ?? 'NONE',
     };
+    const conversationId = relations.get(String(candidate._id))?.conversationId;
+    if (conversationId) item.conversationId = conversationId;
     if (result.distanceKm !== undefined) item.distanceKm = result.distanceKm;
     return item;
   });
@@ -303,6 +333,8 @@ export async function explainMatch(viewerId: string, otherId: string): Promise<M
       level: p.teacherLevel,
     })),
     overlapMinutes: result.overlapMinutes,
+    // The profile screen works out the relationship itself.
+    relation: 'NONE',
   };
   if (result.distanceKm !== undefined) item.distanceKm = result.distanceKm;
   return item;

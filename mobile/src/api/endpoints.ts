@@ -159,6 +159,8 @@ export const matching = {
     twoWayOnly?: boolean;
     minScore?: number;
     skill?: string;
+    /** Only students you have no connection or open request with. */
+    freshOnly?: boolean;
   }) => api.get<Paginated<MatchCandidate>>(`/matches${qs(params)}`),
 
   explain: (userId: string) => api.get<MatchCandidate>(`/matches/${userId}`),
@@ -201,8 +203,13 @@ export const requests = {
 export const connections = {
   list: (page = 1) => api.get<Paginated<ConnectionView>>(`/connections${qs({ page })}`),
 
+  /** Where you stand with a student: connected, or a request waiting either way. */
   with: (userId: string) =>
-    api.get<{ connected: boolean; conversationId: string | null }>(`/connections/with/${userId}`),
+    api.get<{
+      connected: boolean;
+      conversationId: string | null;
+      pendingRequest?: { id: string; direction: 'sent' | 'received'; skill: string } | null;
+    }>(`/connections/with/${userId}`),
 
   remove: (id: string) => api.delete<void>(`/connections/${id}`),
 };

@@ -171,6 +171,10 @@ export interface MatchCandidate extends PublicUser {
   youTeachTheyWant: Array<{ id: string; name: string; level: SkillLevel }>;
   overlapMinutes: number;
   distanceKm?: number;
+  /** Where you already stand with them; absent from older servers, which means NONE. */
+  relation?: 'NONE' | 'CONNECTED' | 'REQUEST_SENT' | 'REQUEST_RECEIVED';
+  /** For CONNECTED: the chat to open. */
+  conversationId?: string;
 }
 
 export interface SearchResultUser extends PublicUser {

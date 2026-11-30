@@ -124,11 +124,18 @@ export function MatchCard({
   match,
   onPress,
   onRequest,
+  onMessage,
+  onOpenRequests,
   index = 0,
 }: {
   match: MatchCandidate;
   onPress(): void;
+  /** No contact yet: send them a request. */
   onRequest?(): void;
+  /** Already connected: open the chat. */
+  onMessage?(): void;
+  /** A request is waiting either way: see it on the Requests screen. */
+  onOpenRequests?(): void;
   index?: number;
 }) {
   const t = useTheme();
@@ -143,6 +150,30 @@ export function MatchCard({
     .map((r) => reasonText(r, skillNames))
     .filter(Boolean)
     .slice(0, 2);
+
+  // The one action that fits where you stand with them, so a request is never offered twice.
+  const first = match.name.split(' ')[0] ?? match.name;
+  type Action = {
+    label: string;
+    icon: 'paper-plane' | 'chatbubble' | 'checkmark' | 'mail-unread';
+    variant: 'tonal' | 'secondary';
+    onPress(): void;
+    a11y: string;
+  };
+  let action: Action | null = null;
+  switch (match.relation ?? 'NONE') {
+    case 'CONNECTED':
+      if (onMessage) action = { label: `Message ${first}`, icon: 'chatbubble', variant: 'tonal', onPress: onMessage, a11y: `Message ${match.name}` };
+      break;
+    case 'REQUEST_SENT':
+      if (onOpenRequests) action = { label: 'Request sent', icon: 'checkmark', variant: 'secondary', onPress: onOpenRequests, a11y: `Request sent to ${match.name}. Opens your requests` };
+      break;
+    case 'REQUEST_RECEIVED':
+      if (onOpenRequests) action = { label: `Answer ${first}'s request`, icon: 'mail-unread', variant: 'tonal', onPress: onOpenRequests, a11y: `${match.name} sent you a request. Opens your requests` };
+      break;
+    default:
+      if (onRequest) action = { label: 'Send request', icon: 'paper-plane', variant: 'tonal', onPress: onRequest, a11y: `Send a learning request to ${match.name}` };
+  }
 
   return (
     <AnimatedListItem index={index}>
@@ -193,7 +224,7 @@ export function MatchCard({
           haptic="tap"
           scaleTo={0.99}
           accessibilityLabel={`View ${match.name}'s profile, ${match.matchPercent} percent match`}
-          style={{ padding: t.spacing.lg, paddingBottom: onRequest ? t.spacing.md : t.spacing.lg, gap: t.spacing.lg }}
+          style={{ padding: t.spacing.lg, paddingBottom: action ? t.spacing.md : t.spacing.lg, gap: t.spacing.lg }}
         >
           <Row gap={t.spacing.md}>
             <Avatar
@@ -247,17 +278,17 @@ export function MatchCard({
           ) : null}
         </PressableScale>
 
-        {onRequest ? (
+        {action ? (
           <View style={{ paddingHorizontal: t.spacing.lg, paddingBottom: t.spacing.lg }}>
             {/* Tonal, not raised: a screen of these cards must not be a wall of
                 primary buttons all asking to be pressed first. */}
             <Button
-              label="Send request"
-              variant="tonal"
+              label={action.label}
+              variant={action.variant}
               size="md"
-              icon="paper-plane"
-              onPress={onRequest}
-              accessibilityLabel={`Send a learning request to ${match.name}`}
+              icon={action.icon}
+              onPress={action.onPress}
+              accessibilityLabel={action.a11y}
             />
           </View>
         ) : null}

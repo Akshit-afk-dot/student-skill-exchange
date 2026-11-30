@@ -112,7 +112,7 @@ describe('GET /matches — recommendations', () => {
     expect(filtered.body.data.items).toHaveLength(0);
   });
 
-  it('excludes students who are already connected', async () => {
+  it('keeps students you are in touch with, marked, and drops them only when asked', async () => {
     const python = await seedSkill('Python');
     const figma = await seedSkill('Figma', 'Design');
 
@@ -130,18 +130,69 @@ describe('GET /matches — recommendations', () => {
       .expect(200);
     expect(before.body.data.items).toHaveLength(1);
 
-    // Send a request; it is now pending, so they drop out of recommendations.
-    await request(getApp())
+    expect(before.body.data.items[0].relation).toBe('NONE');
+
+    // Send a request: they stay, marked as asked, from both sides.
+    const sent = await request(getApp())
       .post(`${API}/requests`)
       .set(auth(me.accessToken))
       .send({ receiverId: other.id, skillId: figma, message: 'Teach me Figma please' })
       .expect(201);
 
-    const after = await request(getApp())
-      .get(`${API}/matches`)
+    const pending = await request(getApp()).get(`${API}/matches`).set(auth(me.accessToken)).expect(200);
+    expect(pending.body.data.items).toHaveLength(1);
+    expect(pending.body.data.items[0].relation).toBe('REQUEST_SENT');
+    const theirs = await request(getApp()).get(`${API}/matches`).set(auth(other.accessToken)).expect(200);
+    expect(theirs.body.data.items[0].relation).toBe('REQUEST_RECEIVED');
+
+    // The profile asks the same question, so it offers "Request sent", not a second request.
+    const mine = await request(getApp()).get(`${API}/connections/with/${other.id}`).set(auth(me.accessToken)).expect(200);
+    expect(mine.body.data).toMatchObject({ connected: false, pendingRequest: { direction: 'sent', skill: 'Figma' } });
+    const theirSide = await request(getApp()).get(`${API}/connections/with/${me.id}`).set(auth(other.accessToken)).expect(200);
+    expect(theirSide.body.data.pendingRequest.direction).toBe('received');
+
+    // Accepted: connected, with the chat to open.
+    const accepted = await request(getApp())
+      .post(`${API}/requests/${sent.body.data._id}/accept`)
+      .set(auth(other.accessToken))
+      .expect(200);
+    const connected = await request(getApp()).get(`${API}/matches`).set(auth(me.accessToken)).expect(200);
+    expect(connected.body.data.items[0]).toMatchObject({
+      relation: 'CONNECTED',
+      conversationId: accepted.body.data.conversationId,
+    });
+
+    // The Home carousel only wants people you could still reach out to.
+    const fresh = await request(getApp())
+      .get(`${API}/matches?freshOnly=true`)
       .set(auth(me.accessToken))
       .expect(200);
-    expect(after.body.data.items).toHaveLength(0);
+    expect(fresh.body.data.items).toHaveLength(0);
+  });
+
+  it('lists people you could still reach out to before the ones you are in touch with', async () => {
+    const python = await seedSkill('Python');
+    const figma = await seedSkill('Figma', 'Design');
+
+    const me = await registerUser();
+    await addUserSkill(me.accessToken, python, 'TEACH', 'ADVANCED');
+    await addUserSkill(me.accessToken, figma, 'LEARN', 'BEGINNER');
+
+    // A strong two-way match I have already asked, and a weaker one-way match I have not.
+    const asked = await registerUser();
+    await addUserSkill(asked.accessToken, figma, 'TEACH', 'ADVANCED');
+    await addUserSkill(asked.accessToken, python, 'LEARN', 'BEGINNER');
+    const fresh = await registerUser();
+    await addUserSkill(fresh.accessToken, figma, 'TEACH', 'BEGINNER');
+
+    await request(getApp())
+      .post(`${API}/requests`)
+      .set(auth(me.accessToken))
+      .send({ receiverId: asked.id, skillId: figma, message: 'Teach me Figma please' })
+      .expect(201);
+
+    const res = await request(getApp()).get(`${API}/matches`).set(auth(me.accessToken)).expect(200);
+    expect(res.body.data.items.map((m: { id: string }) => m.id)).toEqual([fresh.id, asked.id]);
   });
 
   it('excludes suspended and banned students', async () => {
