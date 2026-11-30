@@ -178,7 +178,8 @@ npm run update -- "What changed"
 
 That publishes to the `preview` channel, which the preview APKs listen to (add
 `production` after the message for production builds). Apps pick the update up the next
-time they are opened. It bundles with the same `EXPO_PUBLIC_API_URL` as the build profile.
+time they are opened. Release bundles (APKs and updates) reach the live API through
+`extra.releaseApiUrl` in `app.json`; only development falls back to `extra.apiUrl` (localhost).
 
 Only JavaScript and images travel this way. A native change (a new library, permissions,
 `app.json` plugins, icons) needs a new build, and with it a higher `version` in

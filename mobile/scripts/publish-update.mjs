@@ -9,9 +9,9 @@
  * permissions, app.json plugins, icons) needs a new build, and with it a new `version` in
  * app.json: updates only reach builds of the same version (runtimeVersion "appVersion").
  *
- * The update is bundled with the same environment as the build profile it targets
- * (EXPO_PUBLIC_API_URL from eas.json). Without that, the updated app would point at
- * localhost.
+ * The build profile's env from eas.json is passed along, but eas-cli does not always
+ * inline it into updates. The server address does not depend on it: release bundles fall
+ * back to `extra.releaseApiUrl` in app.json (see src/api/client.ts).
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';

@@ -11,12 +11,14 @@ import { Platform } from 'react-native';
  * bundle from, which is the machine running the API.
  */
 function resolveBaseUrl(): string {
-  // An explicit env var wins over the app.json default: EXPO_PUBLIC_API_URL is how you
-  // point a build at a different backend without editing committed config.
-  const configured =
-    process.env.EXPO_PUBLIC_API_URL ||
-    (Constants.expoConfig?.extra?.apiUrl as string | undefined) ||
-    'http://localhost:4000';
+  // An explicit env var wins: EXPO_PUBLIC_API_URL is how you point a build at a different
+  // backend without editing committed config. Without one, a release bundle (an APK or an
+  // over-the-air update) uses the live server and only development uses localhost. An
+  // update once shipped without the variable and every phone tried to reach itself.
+  const fallback = __DEV__
+    ? (Constants.expoConfig?.extra?.apiUrl as string | undefined)
+    : (Constants.expoConfig?.extra?.releaseApiUrl as string | undefined);
+  const configured = process.env.EXPO_PUBLIC_API_URL || fallback || 'http://localhost:4000';
 
   const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(configured);
   if (!isLocal || Platform.OS === 'web') return configured;
