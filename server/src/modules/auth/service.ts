@@ -249,7 +249,11 @@ export async function resendVerification(user: UserDoc): Promise<void> {
   user.emailVerificationExpires = new Date(Date.now() + VERIFICATION_TTL_MS);
   await user.save();
 
-  await sendVerificationEmail(user.email, user.name, token);
+  const sent = await sendVerificationEmail(user.email, user.name, token);
+  if (!sent) {
+    // Saying "sent" when it was not leaves the student waiting for an email that never comes.
+    throw new ApiError(502, 'EMAIL_NOT_SENT', 'We couldn’t send the email just now. Please try again later.');
+  }
 }
 
 export async function changePassword(

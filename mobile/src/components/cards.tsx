@@ -154,7 +154,9 @@ export function MatchCard({
         style={{
           marginBottom: t.spacing.lg,
           padding: 0,
-          overflow: 'hidden',
+          // No overflow clipping: on Android a clipped, rounded, shadowed card was seen
+          // drawing as an empty box with all its content hidden. The banner rounds its own
+          // corners instead.
           // A reciprocal match earns a coloured edge — the one thing worth spotting
           // while scrolling.
           borderColor: match.twoWay ? t.colors.success : t.colors.border,
@@ -170,6 +172,9 @@ export function MatchCard({
               backgroundColor: t.colors.successContainer,
               paddingVertical: 8,
               paddingHorizontal: t.spacing.lg,
+              // The card's corner, less its 1.5pt border.
+              borderTopLeftRadius: t.radius.lg - 1.5,
+              borderTopRightRadius: t.radius.lg - 1.5,
             }}
           >
             <Ionicons name="swap-horizontal" size={15} color={t.colors.onSuccessContainer} />

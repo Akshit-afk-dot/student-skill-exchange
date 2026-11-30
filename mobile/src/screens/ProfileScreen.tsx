@@ -55,7 +55,7 @@ function LinkGroup({ title, children }: { title: string; children: React.ReactNo
   return (
     <View style={{ marginTop: t.spacing.xl }}>
       <Overline style={{ marginBottom: t.spacing.sm, marginLeft: 4 }}>{title}</Overline>
-      <Card style={{ padding: 0, overflow: 'hidden' }}>{children}</Card>
+      <Card style={{ padding: 0 }}>{children}</Card>
     </View>
   );
 }

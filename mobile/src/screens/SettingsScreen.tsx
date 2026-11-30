@@ -78,7 +78,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   return (
     <View style={{ marginBottom: t.spacing.xl }}>
       <Overline style={{ marginBottom: t.spacing.sm, marginLeft: 4 }}>{title}</Overline>
-      <Card style={{ padding: 0, overflow: 'hidden' }}>{children}</Card>
+      <Card style={{ padding: 0 }}>{children}</Card>
     </View>
   );
 }
@@ -140,7 +140,7 @@ function NotificationsCard() {
   return (
     <View style={{ marginBottom: t.spacing.xl }}>
       <Overline style={{ marginBottom: t.spacing.sm, marginLeft: 4 }}>Notifications</Overline>
-      <Card style={{ padding: 0, overflow: 'hidden' }}>
+      <Card style={{ padding: 0 }}>
         <Row gap={t.spacing.md} style={{ padding: t.spacing.lg }}>
           <IconTile icon={permission === 'granted' ? 'notifications' : 'notifications-off'} tone="primary" size={38} />
           <View style={{ flex: 1 }}>
@@ -400,7 +400,7 @@ export function SettingsScreen() {
 
       <View style={{ marginBottom: t.spacing.xl }}>
         <Overline style={{ marginBottom: t.spacing.sm, marginLeft: 4 }}>Security</Overline>
-        <Card style={{ padding: changingPassword ? t.spacing.lg : 0, overflow: 'hidden' }}>
+        <Card style={{ padding: changingPassword ? t.spacing.lg : 0 }}>
           {!user?.hasPassword ? (
             <View style={{ padding: t.spacing.lg }}>
               <Body small muted>

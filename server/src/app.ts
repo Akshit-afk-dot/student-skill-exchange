@@ -9,7 +9,7 @@ import { env, isProd, isTest, mailEnabled, storageDriver } from './config/env';
 import { logger } from './config/logger';
 import { errorHandler, globalLimiter, notFoundHandler } from './middleware';
 import { ApiError } from './utils/errors';
-import { mailDeliverable } from './modules/notifications/mail';
+import { lastMailSendError, mailDeliverable } from './modules/notifications/mail';
 import { pagesRouter } from './modules/pages/router';
 import { apiRouter } from './routes';
 
@@ -88,7 +88,13 @@ export function createApp(): Express {
       status: healthy ? 'ok' : 'degraded',
       uptime: Math.round(process.uptime()),
       database: ['disconnected', 'connected', 'connecting', 'disconnecting'][dbState] ?? 'unknown',
-      email: !mailEnabled ? 'not configured' : mailDeliverable() ? 'ok' : 'unreachable',
+      email: !mailEnabled
+        ? 'not configured'
+        : !mailDeliverable()
+          ? 'unreachable'
+          : lastMailSendError()
+            ? `sending failed: ${lastMailSendError()}`
+            : 'ok',
       version: process.env.npm_package_version ?? '1.0.0',
       timestamp: new Date().toISOString(),
     });

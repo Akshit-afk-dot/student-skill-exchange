@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import {
+  ApiError,
   clearTokens,
   getRefreshToken,
   loadTokens,
@@ -18,6 +19,7 @@ import {
 import { auth as authApi } from '../api/endpoints';
 import { connectSocket, disconnectSocket } from '../api/socket';
 import { unregisterForPush } from '../notifications/device';
+import { prefs } from '../utils/prefs';
 import type { SelfUser } from '../types';
 
 interface AuthState {
@@ -42,6 +44,20 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+const SAVED_USER_KEY = 'sse.user';
+
+/** The account saved at the last launch, if any. */
+async function loadSavedUser(): Promise<SelfUser | null> {
+  try {
+    const raw = await prefs.get(SAVED_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SelfUser;
+    return parsed && typeof parsed.id === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SelfUser | null>(null);
   const [initialising, setInitialising] = useState(true);
@@ -61,32 +77,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [endSession]);
 
   // Restore a stored session on cold start.
+  //
+  // The app opens straight away with the account it saved last time, then checks with the
+  // server in the background. Waiting for the server first made every launch as slow as
+  // the server: the free host sleeps after 15 minutes and takes 30 to 50 seconds to wake.
+  // Only the server saying the session is invalid signs the student out. A slow, waking
+  // or unreachable server is not proof of that.
   useEffect(() => {
     let cancelled = false;
 
     void (async () => {
-      try {
-        const { access } = await loadTokens();
-        if (!access) return;
-
-        const { user: me } = await authApi.me();
-        if (cancelled) return;
-
-        setUser(me);
-        connectSocket();
-      } catch {
-        // Either the token is dead or the device is offline. Clearing is the safe
-        // reading: a signed-out user can sign in again, a stuck one cannot.
-        if (!cancelled) await clearTokens();
-      } finally {
+      const [{ access }, saved] = await Promise.all([loadTokens(), loadSavedUser()]);
+      if (!access) {
         if (!cancelled) setInitialising(false);
+        return;
       }
+
+      if (saved && !cancelled) {
+        setUser(saved);
+        setInitialising(false);
+        connectSocket();
+      }
+
+      // A waking server can take a while, so a first attempt that fails is retried
+      // before giving up. With a saved account this all happens behind the open app.
+      for (const wait of [0, 3_000, 8_000, 15_000]) {
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+        if (cancelled) return;
+        try {
+          const { user: me } = await authApi.me();
+          if (cancelled) return;
+          setUser(me);
+          if (!saved) connectSocket();
+          break;
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            // The session really is over. (The client has already tried to refresh it.)
+            if (!cancelled) await endSession();
+            break;
+          }
+          // Asleep, offline or erroring: keep the session and try again.
+        }
+      }
+      if (!cancelled) setInitialising(false);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [endSession]);
+
+  // The account is saved on the phone whenever it changes, so the next launch can open
+  // with it immediately.
+  // Not while starting up: the empty first render would wipe the saved copy before it is read.
+  useEffect(() => {
+    if (initialising) return;
+    void prefs.set(SAVED_USER_KEY, user ? JSON.stringify(user) : '');
+  }, [user, initialising]);
 
   // Callers must await this: it persists the tokens before reporting success, so the
   // caller's try/catch sees a failed keystore write rather than letting it escape as an

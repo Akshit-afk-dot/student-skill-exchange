@@ -36,21 +36,42 @@ export interface MailPayload {
  * signup and password-reset flows end to end with no third-party account — the
  * verification link simply appears in the server output.
  */
-export async function sendMail(payload: MailPayload): Promise<void> {
+export async function sendMail(payload: MailPayload): Promise<boolean> {
   const tx = getTransporter();
   if (!tx) {
     logger.info(
       { to: payload.to, subject: payload.subject, body: payload.text },
       'SMTP not configured — email written to log instead of sent',
     );
-    return;
+    return true;
   }
   try {
     await tx.sendMail({ from: env.MAIL_FROM, ...payload });
+    lastSendError = null;
+    return true;
   } catch (err) {
-    // A failed welcome email must not fail the registration that triggered it.
+    // A failed welcome email must not fail the registration that triggered it, but the
+    // failure is kept so /health and the resend button can tell the truth about it.
+    lastSendError = describeSendError(err);
     logger.error({ err, to: payload.to }, 'Failed to send email');
+    return false;
   }
+}
+
+/**
+ * Why the last send failed, as the mail server put it, or null after a success. The SMTP
+ * reply is kept (it says things like "sender not verified") but addresses are removed.
+ */
+let lastSendError: string | null = null;
+
+function describeSendError(err: unknown): string {
+  const e = err as { responseCode?: number; response?: string; code?: string; message?: string };
+  const text = (e.response ?? e.message ?? 'unknown error').replace(/[^\s<>@]+@[^\s<>@]+/g, '<address>');
+  return `${e.responseCode ?? e.code ?? ''} ${text}`.trim().slice(0, 200);
+}
+
+export function lastMailSendError(): string | null {
+  return lastSendError;
 }
 
 let deliverable = false;
@@ -152,14 +173,14 @@ export function buildAccountDeletedEmail(name: string): Omit<MailPayload, 'to'> 
   };
 }
 
-export async function sendVerificationEmail(to: string, name: string, token: string): Promise<void> {
-  await sendMail({ to, ...buildVerificationEmail(name, token) });
+export async function sendVerificationEmail(to: string, name: string, token: string): Promise<boolean> {
+  return sendMail({ to, ...buildVerificationEmail(name, token) });
 }
 
-export async function sendPasswordResetEmail(to: string, name: string, code: string): Promise<void> {
-  await sendMail({ to, ...buildPasswordResetEmail(name, code) });
+export async function sendPasswordResetEmail(to: string, name: string, code: string): Promise<boolean> {
+  return sendMail({ to, ...buildPasswordResetEmail(name, code) });
 }
 
-export async function sendAccountDeletedEmail(to: string, name: string): Promise<void> {
-  await sendMail({ to, ...buildAccountDeletedEmail(name) });
+export async function sendAccountDeletedEmail(to: string, name: string): Promise<boolean> {
+  return sendMail({ to, ...buildAccountDeletedEmail(name) });
 }
